@@ -1,0 +1,36 @@
+{
+  "name": "razorbill-internal-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Razorbill internal platform prototype: public marketing & consultation site, internal CRM & delivery hub, and multi-tenant gallery platform core.",
+  "scripts": {
+    "predev": "node -e \"require('fs').rmSync('.next-dev',{recursive:true,force:true})\"",
+    "dev": "next dev --turbopack -p 3333 -H localhost",
+    "build": "next build",
+    "start": "next start -p 3333 -H localhost",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "db:setup": "tsx db/setup.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1189.0",
+    "@aws-sdk/client-sts": "^3.1189.0",
+    "@aws-sdk/s3-request-presigner": "^3.1189.0",
+    "lucide-react": "^0.475.0",
+    "next": "^15.2.3",
+    "pg": "^8.13.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "@types/pg": "^8.11.11",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.3",
+    "tailwindcss": "^3.4.17",
+    "tsx": "^4.19.3",
+    "typescript": "^5.7.3"
+  }
+}
