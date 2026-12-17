@@ -18,6 +18,7 @@ import {
   validateDomainHostname,
   validateIamRoleArn,
   validateLeadPayload,
+  validateLedgerInput,
   validateR2EndpointUrl,
   validateUploadContentType,
 } from "../src/lib/validation";
@@ -210,4 +211,51 @@ test("parseFiniteNumber, isValidEnum, parseJsonBody, and checkSameOrigin behave 
   });
   const originRes = checkSameOrigin(crossOriginReq);
   assert.equal(originRes?.status, 403);
+});
+
+test("validateLedgerInput normalizes expenses as negative and validates enums", () => {
+  const rev = validateLedgerInput({
+    studioName: "Studio Nord",
+    description: "Initial retainer",
+    entryType: "CONTRACT_REVENUE",
+    amountUsd: 4500,
+    status: "SETTLED",
+  });
+  assert.equal(rev.ok, true);
+  if (rev.ok) {
+    assert.equal(rev.data.signedAmount, 4500);
+  }
+
+  const exp = validateLedgerInput({
+    studioName: "Studio Nord",
+    description: "CloudFront setup",
+    entryType: "INFRA_EXPENSE",
+    amountUsd: 250,
+    status: "PENDING",
+  });
+  assert.equal(exp.ok, true);
+  if (exp.ok) {
+    assert.equal(exp.data.signedAmount, -250);
+  }
+
+  assert.equal(
+    validateLedgerInput({
+      studioName: "Studio Nord",
+      description: "Bad type",
+      entryType: "UNKNOWN",
+      amountUsd: 100,
+      status: "SETTLED",
+    }).ok,
+    false
+  );
+  assert.equal(
+    validateLedgerInput({
+      studioName: "Studio Nord",
+      description: "Zero",
+      entryType: "CONTRACT_REVENUE",
+      amountUsd: 0,
+      status: "SETTLED",
+    }).ok,
+    false
+  );
 });

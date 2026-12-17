@@ -1,7 +1,7 @@
 "use client";
 
-import { Plus, ShieldAlert } from "lucide-react";
-import React, { useCallback, useEffect, useState } from "react";
+import { MoreVertical, Pencil, Plus, ShieldAlert, Trash2 } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRazorbillAuth } from "@/components/AuthContextProvider";
 import { InternalShell } from "@/components/InternalShell";
 import { StatusPill } from "@/components/StatusPill";
@@ -18,18 +18,39 @@ export default function OpsLedgerPage() {
     settledRevenue: 0,
     settledExpenses: 0,
     settledNet: 0,
+    pendingLedgerTotal: 0,
+    pendingLedgerCount: 0,
+    openTickets: 0,
+    totalTickets: 0,
+    priorityTickets: 0,
   });
-  const [splitPct, setSplitPct] = useState(50);
   const [authError, setAuthError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  const [openMenu, setOpenMenu] = useState<{
+    id: string;
+    top: number;
+    left: number;
+    openUp: boolean;
+  } | null>(null);
+  const [editingEntry, setEditingEntry] = useState<{
+    id: string;
+    studioName: string;
+    entryType: LedgerEntryRecord["entry_type"];
+    description: string;
+    amountUsd: string;
+    status: LedgerEntryRecord["status"];
+  } | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+
   const [newEntry, setNewEntry] = useState({
     studioName: "",
-    entryType: "CONTRACT_REVENUE",
+    entryType: "CONTRACT_REVENUE" as LedgerEntryRecord["entry_type"],
     description: "",
     amountUsd: "",
-    status: "SETTLED",
+    status: "SETTLED" as LedgerEntryRecord["status"],
   });
 
   const [newTicket, setNewTicket] = useState({
@@ -63,6 +84,35 @@ export default function OpsLedgerPage() {
     }
   }, [loadAll, identity?.id]);
 
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (
+        menuContainerRef.current &&
+        !menuContainerRef.current.contains(e.target as Node)
+      ) {
+        setOpenMenu(null);
+      }
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setOpenMenu(null);
+      }
+    }
+    function handleScrollOrResize() {
+      setOpenMenu(null);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    window.addEventListener("scroll", handleScrollOrResize, true);
+    window.addEventListener("resize", handleScrollOrResize);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+      window.removeEventListener("scroll", handleScrollOrResize, true);
+      window.removeEventListener("resize", handleScrollOrResize);
+    };
+  }, []);
+
   async function addLedgerEntry(e: React.FormEvent) {
     e.preventDefault();
     setSubmitting(true);
@@ -74,7 +124,6 @@ export default function OpsLedgerPage() {
         body: JSON.stringify({
           ...newEntry,
           amountUsd: Number(newEntry.amountUsd),
-          partnerSplitPct: splitPct,
         }),
       });
       const data = await res.json();
@@ -89,10 +138,78 @@ export default function OpsLedgerPage() {
         amountUsd: "",
         status: "SETTLED",
       });
-      setBanner("Recorded ledger entry and partner split.");
+      setBanner("Recorded ledger entry.");
       await loadAll();
     } catch (err) {
       setBanner(err instanceof Error ? err.message : "Failed to add ledger entry");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function startEditEntry(row: LedgerEntryRecord) {
+    setOpenMenu(null);
+    setConfirmDeleteId(null);
+    setEditingEntry({
+      id: row.id,
+      studioName: row.studio_name,
+      entryType: row.entry_type,
+      description: row.description,
+      amountUsd: String(Math.abs(Number(row.amount_usd))),
+      status: row.status,
+    });
+  }
+
+  async function saveEditedEntry(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingEntry) return;
+    setSubmitting(true);
+    setBanner(null);
+    try {
+      const res = await authFetch(`/api/ops/ledger/${editingEntry.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          studioName: editingEntry.studioName,
+          entryType: editingEntry.entryType,
+          description: editingEntry.description,
+          amountUsd: Number(editingEntry.amountUsd),
+          status: editingEntry.status,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner(data.message || "Failed to update ledger entry");
+        return;
+      }
+      setEditingEntry(null);
+      setBanner("Updated ledger entry.");
+      await loadAll();
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Failed to update ledger entry");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function deleteLedgerEntry(id: string) {
+    setSubmitting(true);
+    setBanner(null);
+    try {
+      const res = await authFetch(`/api/ops/ledger/${id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner(data.message || "Failed to delete ledger entry");
+        return;
+      }
+      setConfirmDeleteId(null);
+      if (editingEntry?.id === id) setEditingEntry(null);
+      setBanner(`Deleted ledger entry ${id}.`);
+      await loadAll();
+    } catch (err) {
+      setBanner(err instanceof Error ? err.message : "Failed to delete ledger entry");
     } finally {
       setSubmitting(false);
     }
@@ -152,12 +269,9 @@ export default function OpsLedgerPage() {
     }
   }
 
-  const partnerASettled = (summary.settledNet * splitPct) / 100;
-  const partnerBSettled = summary.settledNet - partnerASettled;
-
   return (
     <InternalShell
-      systemBadge="RIV SignIn / SignUp — Track revenue, costs, 50/50 split & support"
+      systemBadge="RIV Operations — Track revenue, operating expenses & studio support"
       systemTitle="Ledger & Support Desk"
     >
       {authError ? (
@@ -184,7 +298,7 @@ export default function OpsLedgerPage() {
             </div>
           )}
 
-          {/* Partner Profit-Sharing Summary */}
+          {/* Operations Financial & Support Summary */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-hairline bg-white p-5">
               <span className="font-mono text-[10px] uppercase tracking-widest text-slate">
@@ -211,111 +325,298 @@ export default function OpsLedgerPage() {
             </div>
             <div className="rounded-xl border border-obsidian bg-obsidian p-5 text-white">
               <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-400">
-                Partner A Share ({splitPct}%)
+                Pending &amp; Scheduled Ledger
               </span>
               <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">
-                ${partnerASettled.toLocaleString()}
+                {summary.pendingLedgerTotal < 0 ? "-" : ""}$
+                {Math.abs(summary.pendingLedgerTotal).toLocaleString()}
               </p>
               <p className="mt-1 font-mono text-[11px] text-zinc-400">
-                Principal Infrastructure Lead
+                {summary.pendingLedgerCount} unsettled{" "}
+                {summary.pendingLedgerCount === 1 ? "entry" : "entries"}
               </p>
             </div>
             <div className="rounded-xl border border-obsidian bg-charcoal p-5 text-white">
               <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-400">
-                Partner B Share ({100 - splitPct}%)
+                Open Support Tickets
               </span>
               <p className="mt-2 font-mono text-2xl font-semibold tabular-nums">
-                ${partnerBSettled.toLocaleString()}
+                {summary.openTickets}
               </p>
               <p className="mt-1 font-mono text-[11px] text-zinc-400">
-                Studio Delivery &amp; Ops Lead
+                of {summary.totalTickets} total · {summary.priorityTickets} high/critical
               </p>
-            </div>
-          </div>
-
-          {/* Partner Split Simulator Bar */}
-          <div className="flex flex-col justify-between gap-4 rounded-xl border border-hairline bg-white p-5 sm:flex-row sm:items-center">
-            <div>
-              <h3 className="text-sm font-semibold text-obsidian">
-                Partner Profit-Sharing Split Model ({splitPct} / {100 - splitPct})
-              </h3>
-              <p className="text-xs text-ash">
-                Adjust split ratio to simulate distributions and auto-calculate
-                new ledger entries.
-              </p>
-            </div>
-            <div className="flex items-center gap-4">
-              <input
-                type="range"
-                min={20}
-                max={80}
-                step={5}
-                value={splitPct}
-                onChange={(e) => setSplitPct(Number(e.target.value))}
-                className="w-44 accent-black"
-              />
-              <button
-                type="button"
-                onClick={() => setSplitPct(50)}
-                className="rounded border border-hairline px-2.5 py-1 font-mono text-xs text-obsidian hover:bg-alabaster"
-              >
-                Reset 50/50
-              </button>
             </div>
           </div>
 
           {/* Business Ledger Table & Entry Form */}
           <div className="grid gap-6 lg:grid-cols-12">
-            <div className="rounded-xl border border-hairline bg-white overflow-hidden lg:col-span-8">
-              <div className="border-b border-hairline bg-alabaster px-5 py-3 font-mono text-[11px] uppercase tracking-wider text-ash">
-                Financial &amp; Expense Ledger
+            <div
+              ref={menuContainerRef}
+              className="flex flex-col rounded-xl border border-hairline bg-white lg:col-span-8"
+            >
+              <div className="flex items-center justify-between border-b border-hairline bg-alabaster px-5 py-3 font-mono text-[11px] uppercase tracking-wider text-ash rounded-t-xl">
+                <span>Financial &amp; Expense Ledger ({ledger.length})</span>
               </div>
-              <div className="overflow-x-auto">
+
+              {editingEntry && (
+                <form
+                  onSubmit={saveEditedEntry}
+                  className="border-b border-obsidian bg-paper p-5 space-y-3"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-[11px] font-semibold uppercase tracking-wider text-obsidian">
+                      Edit Ledger Entry · {editingEntry.id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEditingEntry(null)}
+                      className="font-mono text-[11px] text-ash hover:text-obsidian"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <input
+                      required
+                      placeholder="Studio Name"
+                      value={editingEntry.studioName}
+                      onChange={(e) =>
+                        setEditingEntry({
+                          ...editingEntry,
+                          studioName: e.target.value,
+                        })
+                      }
+                      className="rounded-md border border-mist bg-white px-3 py-2 text-xs"
+                    />
+                    <select
+                      value={editingEntry.entryType}
+                      onChange={(e) =>
+                        setEditingEntry({
+                          ...editingEntry,
+                          entryType: e.target.value as LedgerEntryRecord["entry_type"],
+                        })
+                      }
+                      className="rounded-md border border-mist bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="CONTRACT_REVENUE">Contract Revenue (+)</option>
+                      <option value="DELIVERY_EXPENSE">Delivery / Build Expense (-)</option>
+                      {editingEntry.entryType === "INFRA_EXPENSE" && (
+                        <option value="INFRA_EXPENSE">Infra Expense (-)</option>
+                      )}
+                      {editingEntry.entryType === "PARTNER_DISTRIBUTION" && (
+                        <option value="PARTNER_DISTRIBUTION">Distribution</option>
+                      )}
+                    </select>
+                    <input
+                      required
+                      placeholder="Description"
+                      value={editingEntry.description}
+                      onChange={(e) =>
+                        setEditingEntry({
+                          ...editingEntry,
+                          description: e.target.value,
+                        })
+                      }
+                      className="rounded-md border border-mist bg-white px-3 py-2 text-xs sm:col-span-2"
+                    />
+                    <input
+                      required
+                      type="number"
+                      step="0.01"
+                      placeholder="USD Amount"
+                      value={editingEntry.amountUsd}
+                      onChange={(e) =>
+                        setEditingEntry({
+                          ...editingEntry,
+                          amountUsd: e.target.value,
+                        })
+                      }
+                      className="rounded-md border border-mist bg-white px-3 py-2 text-xs"
+                    />
+                    <select
+                      value={editingEntry.status}
+                      onChange={(e) =>
+                        setEditingEntry({
+                          ...editingEntry,
+                          status: e.target.value as LedgerEntryRecord["status"],
+                        })
+                      }
+                      className="rounded-md border border-mist bg-white px-3 py-2 text-xs"
+                    >
+                      <option value="SETTLED">SETTLED</option>
+                      <option value="PENDING">PENDING</option>
+                      <option value="SCHEDULED">SCHEDULED</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className="rounded-md bg-obsidian px-4 py-2 text-xs font-semibold uppercase tracking-wider text-white hover:bg-charcoal disabled:opacity-50"
+                    >
+                      Save Changes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingEntry(null)}
+                      className="rounded-md border border-hairline bg-white px-4 py-2 text-xs text-ash hover:text-obsidian"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="flex-1 overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-hairline bg-paper font-mono text-[10px] uppercase text-slate">
                     <tr>
                       <th className="px-4 py-3">Studio / Entry</th>
                       <th className="px-4 py-3">Type</th>
                       <th className="px-4 py-3 text-right">Amount</th>
-                      <th className="px-4 py-3 text-right">Partner A / B</th>
                       <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-hairline">
-                    {ledger.map((row) => (
-                      <tr key={row.id} className="hover:bg-paper">
-                        <td className="px-4 py-3">
-                          <p className="font-semibold text-obsidian">
-                            {row.studio_name}
-                          </p>
-                          <p className="text-[11px] text-ash">
-                            {row.description}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-[10px] text-ash">
-                          {row.entry_type}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-obsidian">
-                          {Number(row.amount_usd) < 0 ? "-" : "+"}$
-                          {Math.abs(Number(row.amount_usd)).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3 text-right font-mono text-[11px] text-ash tabular-nums">
-                          ${Number(row.partner_a_share_usd).toLocaleString()} / $
-                          {Number(row.partner_b_share_usd).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusPill status={row.status} />
+                    {ledger.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={5}
+                          className="px-4 py-8 text-center text-xs text-ash"
+                        >
+                          No ledger entries recorded yet.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      ledger.map((row) => (
+                        <React.Fragment key={row.id}>
+                          <tr className="hover:bg-paper">
+                            <td className="px-4 py-3">
+                              <p className="font-semibold text-obsidian">
+                                {row.studio_name}
+                              </p>
+                              <p className="text-[11px] text-ash">
+                                {row.description}
+                              </p>
+                            </td>
+                            <td className="px-4 py-3 font-mono text-[10px] text-ash">
+                              {row.entry_type}
+                            </td>
+                            <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-obsidian">
+                              {Number(row.amount_usd) < 0 ? "-" : "+"}$
+                              {Math.abs(Number(row.amount_usd)).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-3">
+                              <StatusPill status={row.status} />
+                            </td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                aria-label={`Actions for ${row.studio_name} ledger entry`}
+                                aria-haspopup="menu"
+                                aria-expanded={openMenu?.id === row.id}
+                                onClick={(e) => {
+                                  if (openMenu?.id === row.id) {
+                                    setOpenMenu(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const menuWidth = 144;
+                                  const menuHeight = 84;
+                                  const openUp =
+                                    window.innerHeight - rect.bottom < menuHeight + 12;
+                                  setOpenMenu({
+                                    id: row.id,
+                                    top: openUp ? rect.top - 4 : rect.bottom + 4,
+                                    left: Math.max(8, rect.right - menuWidth),
+                                    openUp,
+                                  });
+                                }}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-hairline bg-white text-obsidian hover:border-obsidian hover:bg-alabaster"
+                              >
+                                <MoreVertical className="h-4 w-4" />
+                              </button>
+                            </td>
+                          </tr>
+                          {confirmDeleteId === row.id && (
+                            <tr className="bg-alabaster">
+                              <td colSpan={5} className="px-4 py-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="font-mono text-[11px] text-obsidian">
+                                    Delete entry <strong>{row.id}</strong> ({row.studio_name})?
+                                  </span>
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      disabled={submitting}
+                                      onClick={() => deleteLedgerEntry(row.id)}
+                                      className="rounded bg-obsidian px-3 py-1 font-mono text-[11px] font-semibold text-white hover:bg-charcoal disabled:opacity-50"
+                                    >
+                                      Confirm Delete
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteId(null)}
+                                      className="rounded border border-hairline bg-white px-3 py-1 font-mono text-[11px] text-ash hover:text-obsidian"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
+
+              {openMenu && (() => {
+                const activeRow = ledger.find((r) => r.id === openMenu.id);
+                if (!activeRow) return null;
+                return (
+                  <div
+                    role="menu"
+                    style={{
+                      top: openMenu.top,
+                      left: openMenu.left,
+                      transform: openMenu.openUp ? "translateY(-100%)" : undefined,
+                    }}
+                    className="fixed z-50 w-36 overflow-hidden rounded-lg border border-obsidian bg-white py-1 shadow-monolith"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => startEditEntry(activeRow)}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-obsidian hover:bg-alabaster"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setOpenMenu(null);
+                        setConfirmDeleteId(activeRow.id);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium text-obsidian hover:bg-alabaster"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             <form
               onSubmit={addLedgerEntry}
-              className="rounded-xl border border-hairline bg-white p-5 space-y-3 lg:col-span-4"
+              className="rounded-xl border border-hairline bg-white p-5 space-y-3 lg:col-span-4 self-start"
             >
               <h3 className="flex items-center gap-1.5 text-sm font-semibold text-obsidian">
                 <Plus className="h-4 w-4" /> Record Ledger Entry
@@ -332,14 +633,15 @@ export default function OpsLedgerPage() {
               <select
                 value={newEntry.entryType}
                 onChange={(e) =>
-                  setNewEntry({ ...newEntry, entryType: e.target.value })
+                  setNewEntry({
+                    ...newEntry,
+                    entryType: e.target.value as LedgerEntryRecord["entry_type"],
+                  })
                 }
                 className="w-full rounded-md border border-mist bg-white px-3 py-2 text-xs"
               >
                 <option value="CONTRACT_REVENUE">Contract Revenue (+)</option>
-                <option value="INFRA_EXPENSE">AWS / S3 Infra Expense (-)</option>
                 <option value="DELIVERY_EXPENSE">Delivery / Build Expense (-)</option>
-                <option value="PARTNER_DISTRIBUTION">Partner Distribution</option>
               </select>
               <input
                 required
@@ -365,7 +667,10 @@ export default function OpsLedgerPage() {
                 <select
                   value={newEntry.status}
                   onChange={(e) =>
-                    setNewEntry({ ...newEntry, status: e.target.value })
+                    setNewEntry({
+                      ...newEntry,
+                      status: e.target.value as LedgerEntryRecord["status"],
+                    })
                   }
                   className="rounded-md border border-mist bg-white px-3 py-2 text-xs"
                 >
@@ -379,7 +684,7 @@ export default function OpsLedgerPage() {
                 disabled={submitting}
                 className="w-full rounded-md bg-obsidian py-2.5 text-xs font-semibold uppercase tracking-wider text-white hover:bg-charcoal disabled:opacity-50"
               >
-                Post to Ledger ({splitPct}/{100 - splitPct})
+                Post to Ledger
               </button>
             </form>
           </div>
@@ -432,7 +737,7 @@ export default function OpsLedgerPage() {
 
             <form
               onSubmit={createTicket}
-              className="rounded-xl border border-hairline bg-white p-5 space-y-3 lg:col-span-4"
+              className="rounded-xl border border-hairline bg-white p-5 space-y-3 lg:col-span-4 self-start"
             >
               <h3 className="flex items-center gap-1.5 text-sm font-semibold text-obsidian">
                 <Plus className="h-4 w-4" /> Open Support Ticket
@@ -495,4 +800,3 @@ export default function OpsLedgerPage() {
     </InternalShell>
   );
 }
-

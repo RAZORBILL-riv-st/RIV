@@ -192,11 +192,6 @@ export default function OpsLeadsPage() {
     }
   }
 
-  const totalTb = leads.reduce(
-    (sum, l) => sum + Number(l.estimated_storage_tb || 0),
-    0
-  );
-
   return (
     <InternalShell
       systemBadge="RIV SignIn / SignUp — Track incoming studio leads & discovery notes"
@@ -229,7 +224,7 @@ export default function OpsLeadsPage() {
       ) : (
         <div className="space-y-6">
           {/* Summary KPI Row */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <div className="rounded-xl border border-hairline bg-white p-5">
               <span className="font-mono text-[10px] uppercase tracking-widest text-slate">
                 Total Captured Leads
@@ -248,14 +243,6 @@ export default function OpsLeadsPage() {
                     (l) => l.stage !== "CONVERTED" && l.stage !== "ARCHIVED"
                   ).length
                 }
-              </p>
-            </div>
-            <div className="rounded-xl border border-hairline bg-white p-5">
-              <span className="font-mono text-[10px] uppercase tracking-widest text-slate">
-                Pipeline Storage Demand
-              </span>
-              <p className="mt-2 font-mono text-3xl font-semibold text-obsidian tabular-nums">
-                {totalTb.toFixed(1)} TB
               </p>
             </div>
             <div className="rounded-xl border border-obsidian bg-obsidian p-5 text-white">

@@ -152,8 +152,6 @@ export default function OpsProjectsPage() {
               const netMargin =
                 Number(project.contract_value_usd) -
                 Number(project.estimated_expenses_usd);
-              const splitPct = Number(project.partner_split_pct || 50);
-              const partnerEach = (netMargin * (splitPct / 100)).toFixed(0);
 
               return (
                 <div
@@ -200,10 +198,10 @@ export default function OpsProjectsPage() {
                       </div>
                       <div>
                         <span className="text-[10px] text-slate">
-                          50/50 SPLIT
+                          NET MARGIN
                         </span>
                         <p className="mt-0.5 font-semibold text-obsidian tabular-nums">
-                          ${Number(partnerEach).toLocaleString()} ea
+                          ${netMargin.toLocaleString()}
                         </p>
                       </div>
                     </div>

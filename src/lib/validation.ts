@@ -1,4 +1,69 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { LedgerEntryRecord } from "./types";
+
+export const VALID_LEDGER_ENTRY_TYPES: readonly LedgerEntryRecord["entry_type"][] = [
+  "CONTRACT_REVENUE",
+  "INFRA_EXPENSE",
+  "DELIVERY_EXPENSE",
+  "PARTNER_DISTRIBUTION",
+];
+
+export const VALID_LEDGER_STATUSES: readonly LedgerEntryRecord["status"][] = [
+  "SETTLED",
+  "PENDING",
+  "SCHEDULED",
+];
+
+export interface ValidatedLedgerInput {
+  studioName: string;
+  description: string;
+  entryType: LedgerEntryRecord["entry_type"];
+  status: LedgerEntryRecord["status"];
+  signedAmount: number;
+}
+
+export function validateLedgerInput(
+  body: Record<string, unknown>
+): { ok: true; data: ValidatedLedgerInput } | { ok: false; message: string } {
+  const studioName = String(body.studioName ?? "").trim().slice(0, 140);
+  const description = String(body.description ?? "").trim().slice(0, 500);
+  const entryType = body.entryType ?? "CONTRACT_REVENUE";
+  const status = body.status ?? "SETTLED";
+  const rawAmount = parseFiniteNumber(body.amountUsd, {
+    min: -100_000_000,
+    max: 100_000_000,
+  });
+
+  if (!studioName || !description || rawAmount === null || rawAmount === 0) {
+    return {
+      ok: false,
+      message: "Studio, description, and a valid non-zero amount are required.",
+    };
+  }
+  if (!isValidEnum(entryType, VALID_LEDGER_ENTRY_TYPES)) {
+    return { ok: false, message: "Invalid ledger entry type." };
+  }
+  if (!isValidEnum(status, VALID_LEDGER_STATUSES)) {
+    return { ok: false, message: "Invalid ledger entry status." };
+  }
+
+  const signedAmount =
+    (entryType === "INFRA_EXPENSE" || entryType === "DELIVERY_EXPENSE") &&
+    rawAmount > 0
+      ? -rawAmount
+      : rawAmount;
+
+  return {
+    ok: true,
+    data: {
+      studioName,
+      description,
+      entryType,
+      status,
+      signedAmount: Number(signedAmount.toFixed(2)),
+    },
+  };
+}
 
 export interface LeadInput {
   studioName: string;

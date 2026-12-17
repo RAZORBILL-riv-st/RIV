@@ -58,6 +58,16 @@ export async function GET(req: NextRequest) {
 
     const settledNet = settledRevenue - settledExpenses;
 
+    const pendingEntries = ledger.filter((e) => e.status !== "SETTLED");
+    const pendingLedgerTotal = pendingEntries.reduce(
+      (sum, e) => sum + Number(e.amount_usd || 0),
+      0
+    );
+    const openTicketsList = tickets.filter((t) => t.status !== "RESOLVED");
+    const priorityTickets = openTicketsList.filter(
+      (t) => t.priority === "CRITICAL" || t.priority === "HIGH"
+    ).length;
+
     return NextResponse.json({
       leads,
       projects,
@@ -67,15 +77,17 @@ export async function GET(req: NextRequest) {
       summary: {
         leadCount: leads.length,
         activeProjects: projects.filter((p) => p.current_stage !== "LAUNCHED").length,
-        openTickets: tickets.filter((t) => t.status !== "RESOLVED").length,
+        openTickets: openTicketsList.length,
+        totalTickets: tickets.length,
+        priorityTickets,
         totalContractValue,
         totalEstimatedExpenses,
         netProjectedMargin,
         settledRevenue,
         settledExpenses,
         settledNet,
-        partnerASettledShare: settledNet * 0.5,
-        partnerBSettledShare: settledNet * 0.5,
+        pendingLedgerTotal,
+        pendingLedgerCount: pendingEntries.length,
       },
     });
   } catch (err) {
