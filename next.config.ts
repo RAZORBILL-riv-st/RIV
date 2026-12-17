@@ -44,6 +44,9 @@ export default function createNextConfig(phase: string): NextConfig {
   return {
     distDir: isDevServer ? ".next-dev" : ".next",
     poweredByHeader: false,
+    outputFileTracingIncludes: {
+      "/api/**": ["./db/schema.sql"],
+    },
     async headers() {
       return [
         {

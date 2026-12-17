@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { NextRequest, NextResponse } from "next/server";
@@ -37,9 +38,16 @@ const VALID_SCOPES: readonly BackupSnapshotRecord["snapshot_scope"][] = [
   "S3_MANIFEST",
 ];
 
+function getBackupsRoot(): string {
+  return process.env.VERCEL
+    ? path.resolve(os.tmpdir(), ".backups")
+    : path.resolve(process.cwd(), ".backups");
+}
+
 function resolveSafeBackupPath(relativeLocation: string): string | null {
-  const backupsRoot = path.resolve(process.cwd(), ".backups");
-  const resolved = path.resolve(process.cwd(), relativeLocation);
+  const backupsRoot = getBackupsRoot();
+  const baseDir = process.env.VERCEL ? os.tmpdir() : process.cwd();
+  const resolved = path.resolve(baseDir, relativeLocation);
   if (!resolved.startsWith(backupsRoot + path.sep)) {
     return null;
   }
@@ -185,8 +193,8 @@ export async function POST(req: NextRequest) {
             { status: 400 }
           );
         }
-        fs.mkdirSync(path.dirname(filePath), { recursive: true });
-        fs.writeFileSync(filePath, manifestPayload, "utf8");
+        fs.mkdirSync(/*turbopackIgnore: true*/ path.dirname(filePath), { recursive: true });
+        fs.writeFileSync(/*turbopackIgnore: true*/ filePath, manifestPayload, "utf8");
         storageLocation = `.backups/${path.basename(tenantId)}/${bkpId}.json`;
       }
 
@@ -236,7 +244,7 @@ export async function POST(req: NextRequest) {
 
       if (existing.storage_location.startsWith(".backups/")) {
         const abs = resolveSafeBackupPath(existing.storage_location);
-        if (!abs || !fs.existsSync(abs)) {
+        if (!abs || !fs.existsSync(/*turbopackIgnore: true*/ abs)) {
           return NextResponse.json(
             {
               error: "SNAPSHOT_ARTIFACT_MISSING",
@@ -245,7 +253,7 @@ export async function POST(req: NextRequest) {
             { status: 422 }
           );
         }
-        const raw = fs.readFileSync(abs, "utf8");
+        const raw = fs.readFileSync(/*turbopackIgnore: true*/ abs, "utf8");
         if (existing.checksum_sha256 && sha256Hex(raw) !== existing.checksum_sha256) {
           return NextResponse.json(
             {
