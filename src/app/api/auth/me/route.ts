@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionAuthContext } from "@/lib/auth";
+import { getSessionAuthContext, safeErrorMessage } from "@/lib/auth";
 import { ensureDatabaseReady } from "@/lib/bootstrap";
-import { queryOne } from "@/lib/db";
+import { isDatabaseConfigured, queryOne } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -32,14 +32,23 @@ export async function GET(req: NextRequest) {
       needsInitialAdmin: false,
     });
   } catch (err) {
+    const configured = isDatabaseConfigured();
+    const message = safeErrorMessage(
+      err,
+      configured
+        ? "Database is temporarily unreachable. Check PostgreSQL / Supabase connectivity."
+        : "Database is not configured. Set DATABASE_URL in your server environment variables.",
+      "auth/me"
+    );
     return NextResponse.json(
       {
         authenticated: false,
         user: null,
-        error: "AUTH_STATUS_FAILED",
-        message: err instanceof Error ? err.message : "Database unavailable",
+        dbUnavailable: true,
+        error: configured ? "DATABASE_UNREACHABLE" : "DATABASE_NOT_CONFIGURED",
+        message,
       },
-      { status: 500 }
+      { status: 503 }
     );
   }
 }

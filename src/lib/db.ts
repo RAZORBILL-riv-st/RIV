@@ -6,9 +6,16 @@ declare global {
   var __razorbillPgPool: Pool | undefined;
 }
 
+export function isDatabaseConfigured(): boolean {
+  return Boolean(process.env.DATABASE_URL?.trim());
+}
+
 function getDatabaseUrl(): string {
   const url = process.env.DATABASE_URL?.trim();
   if (url) return url;
+  if (process.env.NODE_ENV === "production" || process.env.VERCEL) {
+    throw new Error("DATABASE_URL is not configured in the server environment.");
+  }
   return "postgresql://postgres:postgres@127.0.0.1:5432/razorbill";
 }
 
@@ -71,15 +78,17 @@ export async function withTransaction<T>(
 
 export async function checkDbHealth(): Promise<{
   connected: boolean;
+  configured: boolean;
   latencyMs: number;
   database: string;
   provider: "supabase" | "postgresql";
   error?: string;
 }> {
   const start = Date.now();
-  const url = getDatabaseUrl();
+  const configured = isDatabaseConfigured();
+  const rawUrl = process.env.DATABASE_URL?.trim() ?? "";
   const provider =
-    url.includes("supabase.co") || url.includes("supabase.com")
+    rawUrl.includes("supabase.co") || rawUrl.includes("supabase.com")
       ? "supabase"
       : "postgresql";
 
@@ -87,6 +96,7 @@ export async function checkDbHealth(): Promise<{
     const row = await queryOne<{ db: string }>("SELECT current_database() AS db");
     return {
       connected: true,
+      configured,
       latencyMs: Date.now() - start,
       database: row?.db ?? "postgres",
       provider,
@@ -94,6 +104,7 @@ export async function checkDbHealth(): Promise<{
   } catch (err) {
     return {
       connected: false,
+      configured,
       latencyMs: Date.now() - start,
       database: "postgres",
       provider,

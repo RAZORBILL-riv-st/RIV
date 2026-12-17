@@ -91,11 +91,12 @@ export function checkSameOrigin(req: NextRequest): NextResponse | null {
   const origin = req.headers.get("origin");
   if (!origin) return null;
   try {
-    const originHost = new URL(origin).host;
-    const expectedHost =
+    const originHost = new URL(origin).host.toLowerCase();
+    const expectedHost = (
       req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
       req.headers.get("host") ||
-      req.nextUrl.host;
+      req.nextUrl.host
+    ).toLowerCase();
     if (originHost !== expectedHost) {
       return NextResponse.json(
         {
@@ -121,25 +122,34 @@ export async function revokeSessionToken(rawToken: string): Promise<void> {
   ]);
 }
 
+function isHttpsRequest(req?: NextRequest): boolean {
+  if (!req) {
+    return process.env.NODE_ENV === "production";
+  }
+  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  return forwardedProto === "https" || req.nextUrl.protocol === "https:";
+}
+
 export function attachSessionCookie(
   res: NextResponse,
   rawToken: string,
-  expiresAt: Date
+  expiresAt: Date,
+  req?: NextRequest
 ) {
   res.cookies.set(SESSION_COOKIE_NAME, rawToken, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttpsRequest(req),
     path: "/",
     expires: expiresAt,
   });
 }
 
-export function clearSessionCookie(res: NextResponse) {
+export function clearSessionCookie(res: NextResponse, req?: NextRequest) {
   res.cookies.set(SESSION_COOKIE_NAME, "", {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: isHttpsRequest(req),
     path: "/",
     maxAge: 0,
   });

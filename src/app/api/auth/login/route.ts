@@ -7,7 +7,7 @@ import {
   safeErrorMessage,
 } from "@/lib/auth";
 import { ensureDatabaseReady } from "@/lib/bootstrap";
-import { queryOne } from "@/lib/db";
+import { isDatabaseConfigured, queryOne } from "@/lib/db";
 import { verifyPassword } from "@/lib/password";
 import type { ActorRole } from "@/lib/types";
 import {
@@ -67,7 +67,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await ensureDatabaseReady();
+    try {
+      await ensureDatabaseReady();
+    } catch (dbErr) {
+      return NextResponse.json(
+        {
+          error: isDatabaseConfigured() ? "DATABASE_UNREACHABLE" : "DATABASE_NOT_CONFIGURED",
+          message: safeErrorMessage(
+            dbErr,
+            isDatabaseConfigured()
+              ? "Database is temporarily unreachable. Please try again shortly."
+              : "Database is not configured. Set DATABASE_URL in environment variables.",
+            "auth/login:db"
+          ),
+        },
+        { status: 503 }
+      );
+    }
 
     const user = await queryOne<UserAuthRow>(
       `SELECT id, email, full_name, password_hash, role, tenant_id, status
@@ -115,7 +131,7 @@ export async function POST(req: NextRequest) {
         scopedTenantId: user.role === "STUDIO_TENANT_ADMIN" ? user.tenant_id : null,
       },
     });
-    attachSessionCookie(res, rawToken, expiresAt);
+    attachSessionCookie(res, rawToken, expiresAt, req);
     return res;
   } catch (err) {
     return NextResponse.json(

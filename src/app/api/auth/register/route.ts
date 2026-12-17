@@ -8,7 +8,7 @@ import {
 } from "@/lib/auth";
 import { ensureDatabaseReady } from "@/lib/bootstrap";
 import { generateOpaqueToken } from "@/lib/crypto";
-import { newId, queryOne, withTransaction } from "@/lib/db";
+import { isDatabaseConfigured, newId, queryOne, withTransaction } from "@/lib/db";
 import { hashPassword } from "@/lib/password";
 import type { ActorRole } from "@/lib/types";
 import {
@@ -59,7 +59,23 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await ensureDatabaseReady();
+    try {
+      await ensureDatabaseReady();
+    } catch (dbErr) {
+      return NextResponse.json(
+        {
+          error: isDatabaseConfigured() ? "DATABASE_UNREACHABLE" : "DATABASE_NOT_CONFIGURED",
+          message: safeErrorMessage(
+            dbErr,
+            isDatabaseConfigured()
+              ? "Database is temporarily unreachable. Please try again shortly."
+              : "Database is not configured. Set DATABASE_URL in environment variables.",
+            "auth/register:db"
+          ),
+        },
+        { status: 503 }
+      );
+    }
 
     const existing = await queryOne<{ id: string }>(
       "SELECT id FROM app_users WHERE LOWER(email) = $1",
@@ -183,7 +199,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 201 }
     );
-    attachSessionCookie(res, rawToken, expiresAt);
+    attachSessionCookie(res, rawToken, expiresAt, req);
     return res;
   } catch (err) {
     if (err instanceof Error && err.message === "STUDIO_NAME_REQUIRED") {

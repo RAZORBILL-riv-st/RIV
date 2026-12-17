@@ -23,6 +23,7 @@ interface AuthContextValue {
   loading: boolean;
   authenticated: boolean;
   needsInitialAdmin: boolean;
+  authStatusError: string | null;
   refreshAuth: () => Promise<ClientAuthIdentity | null>;
   logout: () => Promise<void>;
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -38,6 +39,7 @@ export function AuthContextProvider({
   const [identity, setIdentity] = useState<ClientAuthIdentity | null>(null);
   const [loading, setLoading] = useState(true);
   const [needsInitialAdmin, setNeedsInitialAdmin] = useState(false);
+  const [authStatusError, setAuthStatusError] = useState<string | null>(null);
 
   const refreshAuth = useCallback(async () => {
     try {
@@ -45,7 +47,18 @@ export function AuthContextProvider({
         credentials: "same-origin",
         cache: "no-store",
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNeedsInitialAdmin(false);
+        setAuthStatusError(
+          typeof data?.message === "string"
+            ? data.message
+            : "Authentication service unavailable."
+        );
+        setIdentity(null);
+        return null;
+      }
+      setAuthStatusError(null);
       setNeedsInitialAdmin(Boolean(data?.needsInitialAdmin));
       if (data?.authenticated && data.user) {
         const nextIdentity: ClientAuthIdentity = {
@@ -62,6 +75,7 @@ export function AuthContextProvider({
       setIdentity(null);
       return null;
     } catch {
+      setAuthStatusError("Unable to reach authentication service.");
       setIdentity(null);
       return null;
     } finally {
@@ -99,6 +113,7 @@ export function AuthContextProvider({
         loading,
         authenticated: Boolean(identity),
         needsInitialAdmin,
+        authStatusError,
         refreshAuth,
         logout,
         authFetch,

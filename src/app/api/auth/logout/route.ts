@@ -21,6 +21,6 @@ export async function POST(req: NextRequest) {
     // Clear cookie even if DB cleanup had an issue
   }
   const res = NextResponse.json({ loggedOut: true });
-  clearSessionCookie(res);
+  clearSessionCookie(res, req);
   return res;
 }

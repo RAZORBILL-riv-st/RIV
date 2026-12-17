@@ -9,7 +9,7 @@ import { RazorbillLogo } from "@/components/RazorbillLogo";
 
 export default function RivLoginPage() {
   const router = useRouter();
-  const { identity, needsInitialAdmin, refreshAuth } = useRazorbillAuth();
+  const { identity, needsInitialAdmin, authStatusError, refreshAuth } = useRazorbillAuth();
 
   const [tab, setTab] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
@@ -51,7 +51,7 @@ export default function RivLoginPage() {
         credentials: "same-origin",
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.message || "Invalid credentials");
       }
@@ -78,7 +78,7 @@ export default function RivLoginPage() {
         credentials: "same-origin",
         body: JSON.stringify(signupForm),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.message || "Unable to complete registration");
       }
@@ -140,6 +140,16 @@ export default function RivLoginPage() {
                 integrations, and AWS S3 / Cloudflare R2 studio vaults.
               </p>
             </div>
+
+            {authStatusError && (
+              <div
+                role="alert"
+                className="mt-4 flex items-start gap-2.5 rounded-xl border border-obsidian bg-white px-3.5 py-3 text-xs text-obsidian"
+              >
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{authStatusError}</span>
+              </div>
+            )}
 
             {needsInitialAdmin && (
               <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-obsidian bg-white px-3.5 py-3 text-xs text-obsidian">
