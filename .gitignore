@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Next.js build outputs
+.next/
+.next-dev/
+out/
+tsconfig.tsbuildinfo
+
+# Environment & secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+# Local database & backup artifacts
+.pgdata/
+.backups/
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Local agent / workspace tooling (not part of application source)
+ECC/
+.agent/
+.agents/
+.gemini/
+.gsd/
+adapters/
+scripts/
+GSD-STYLE.md
+PROJECT_RULES.md
+model_capabilities.yaml
+VERSION
